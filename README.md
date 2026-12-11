@@ -39,7 +39,7 @@ Firefox users can skip this step.
 
 ### 3. Install Twitter Cleanser
 
-1. Click **[Install Twitter Cleanser](twitter-cleanser.user.js?raw=true)**.
+1. Click **[Install Twitter Cleanser](https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js)**.
 2. Tampermonkey opens a page showing the script. Click **Install**.
 
 If the install page doesn't open, open `twitter-cleanser.user.js` above, click **Raw**, and Tampermonkey will offer to install it.
@@ -71,11 +71,11 @@ Check that Tampermonkey is turned on and that the script is enabled on its dashb
 Make sure the switch at the top of the panel is on and that you're logged in to X. If the button shows ⚠, open the panel and follow the message. Usually you just need to open any profile and click its join date once.
 
 **Something looks broken after an X update.**
-X changes its website often. Check this page for a newer version of the script, or open an issue describing what you see.
+X changes its website often. Check this page for a newer version of the script, or [open an issue](https://github.com/luutranh/Twitter-Cleanser/issues) describing what you see.
 
 ## Updating and uninstalling
 
-- **Update:** click the install link again and choose **Update**. Your settings are kept.
+- **Update:** Tampermonkey checks for new versions automatically. To update right away, click the install link again and choose **Update**. Your settings are kept.
 - **Uninstall:** open the Tampermonkey dashboard and click the trash icon next to Twitter Cleanser.
 
 ## Disclaimer

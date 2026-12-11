@@ -1,6 +1,10 @@
 // ==UserScript==
 // @name         Twitter Cleanser
-// @namespace    https://github.com/local/twitter-cleanser
+// @namespace    https://github.com/luutranh/Twitter-Cleanser
+// @homepageURL  https://github.com/luutranh/Twitter-Cleanser
+// @supportURL   https://github.com/luutranh/Twitter-Cleanser/issues
+// @updateURL    https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
+// @downloadURL  https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
 // @version      1.2.1
 // @description  Stops showing posts on X from accounts whose "Account based in" country is on your list.
 // @match        https://x.com/*
