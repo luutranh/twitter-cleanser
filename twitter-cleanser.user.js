@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/luutranh/Twitter-Cleanser/issues
 // @updateURL    https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
 // @downloadURL  https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
-// @version      1.5.0
+// @version      1.6.0
 // @description  Stops showing posts on X from accounts whose "Account based in" country is on your list.
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -375,13 +375,24 @@
 
   function myHandle() {
     if (me) return me;
-    const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"]');
+    const a = document.querySelector('a[data-testid="AppTabBar_Profile_Link"], nav a[aria-label="Profile"]');
     const m = a && (a.getAttribute('href') || '').match(HANDLE_RE);
     if (m) me = m[1].toLowerCase();
     return me;
   }
 
+  // Posts on the page. X's current layout marks each post with
+  // role="article" and a data-href like "/handle/status/123"; the older
+  // layout used <article data-testid="tweet">. Both are supported.
+  const POST_SEL = '[role="article"][data-href*="/status/"], article[data-testid="tweet"]';
+  // Quoted posts sit inside a post; ignore their author, text and handle.
+  const QUOTE_SEL = '[data-slot="embedded-tweet-frame"], [role="link"][data-href*="/status/"]';
+  const notInQuote = (post, el) => { const q = el.closest(QUOTE_SEL); return !q || !post.contains(q) || q === post; };
+
   function authorOf(article) {
+    const href = article.getAttribute('data-href');
+    const hm = href && href.match(/^\/([A-Za-z0-9_]{1,15})\/status\//);
+    if (hm) return hm[1].toLowerCase();
     const box = article.querySelector('[data-testid="User-Name"]');
     if (!box) return null;
     for (const a of box.querySelectorAll('a[href]')) {
@@ -412,14 +423,16 @@
     schedulePanelRefresh();
   }
 
+  // Hidden state is an attribute, not a class: X's app rewrites class names
+  // when it redraws, but leaves unknown attributes alone.
   function hide(article, label, key) {
-    if (article.dataset.xcfShown || article.classList.contains('xcf-hidden')) return;
-    article.classList.add('xcf-hidden');
+    if (article.dataset.xcfShown || article.hasAttribute('data-xcf-hidden')) return;
+    article.setAttribute('data-xcf-hidden', '');
     article.dataset.xcfLabel = label + '  ·  click to show';
     hiddenThisSession.add(article.dataset.xcfH);
     bump(key);
   }
-  function unhide(article) { article.classList.remove('xcf-hidden'); }
+  function unhide(article) { article.removeAttribute('data-xcf-hidden'); }
 
   // Lookups are needed for filtering, and for the country labels.
   const wantLookups = () => S.showLoc || (S.enabled && S.countries.length > 0);
@@ -429,7 +442,8 @@
     if (!e && wantLookups()) enqueueLookup(h);
     if (!S.enabled || isExempt(h)) return unhide(article);
 
-    const t = article.querySelector('[data-testid="tweetText"]');
+    const t = article.querySelector('[data-testid="tweetText"][lang]') ||
+      [...article.querySelectorAll('[lang]')].find((el) => notInQuote(article, el));
     const lk = matchLang(t && t.getAttribute('lang'));
     if (lk) return hide(article, `Hidden @${h} · language: ${lk.slice(5)}`, lk);
 
@@ -439,33 +453,48 @@
     hide(article, `Hidden @${h} · ${e.c}`, key);
   }
 
+  // On your own "Following" page each row is one account you follow, with a
+  // Following/Follow button. Learn from it as you scroll.
+  function learnFollowing() {
+    const me = myHandle();
+    if (!me || norm(location.pathname) !== `/${me}/following`) return;
+    for (const row of document.querySelectorAll('main li, main [data-testid="UserCell"]')) {
+      const link = [...row.querySelectorAll('a[href]')].find((a) =>
+        /^\/[A-Za-z0-9_]{1,15}$/.test(a.getAttribute('href') || '') && a.textContent.trim().startsWith('@'));
+      if (!link) continue;
+      const btn = [...row.querySelectorAll('button')].map((b) => b.textContent.trim()).find((t) => /^(Following|Follow|Unfollow)$/i.test(t));
+      if (!btn) continue;
+      noteFollow(link.getAttribute('href').slice(1).toLowerCase(), !/^follow$/i.test(btn));
+    }
+  }
+
   // Small label to the right of the @handle, e.g. "@someone  Japan · 2h".
   // X redraws posts often, so this is re-checked on every scan.
   function label(article, h) {
-    const box = article.querySelector('[data-testid="User-Name"]');
-    if (!box) return;
-    let tag = box.querySelector('.xcf-loc');
+    let tag = [...article.querySelectorAll('.xcf-loc')].find((el) => notInQuote(article, el));
     const e = S.showLoc ? cacheGet(h) : null;
     const text = e && e.c ? e.c : '';
     if (!text) { if (tag) tag.remove(); return; }
     if (tag && tag.dataset.h === h && tag.textContent === text) return;
     if (tag) tag.remove();
-    const handleLink = [...box.querySelectorAll('a[href]')].find((a) =>
-      (a.getAttribute('href') || '').toLowerCase() === '/' + h && a.textContent.trim().startsWith('@'));
+    const handleLink = [...article.querySelectorAll('a[href]')].find((a) =>
+      (a.getAttribute('href') || '').toLowerCase() === '/' + h && a.textContent.trim().startsWith('@') && notInQuote(article, a));
+    if (!handleLink) return;
     tag = document.createElement('span');
     tag.className = 'xcf-loc';
     tag.dataset.h = h;
     tag.title = `Account based in ${text}`;
     tag.textContent = text;
-    if (handleLink) handleLink.after(tag); else box.append(tag);
+    handleLink.after(tag);
   }
 
-  function articlesFor(h) { return document.querySelectorAll(`article[data-xcf-h="${h}"]`); }
+  function articlesFor(h) { return document.querySelectorAll(`[data-xcf-h="${h}"]`); }
   function onResolved(h) { articlesFor(h).forEach((a) => { process(a, h); label(a, h); }); }
 
   function scan() {
     const path = location.pathname;
-    for (const a of document.querySelectorAll('article[data-testid="tweet"]')) {
+    learnFollowing();
+    for (const a of document.querySelectorAll(POST_SEL)) {
       const h = authorOf(a);
       if (!h) continue;
       const key = h + '|' + gen + '|' + path;
@@ -487,10 +516,10 @@
 
   // Clicking a hidden bar reveals that one post (and stops X from opening it).
   window.addEventListener('click', (ev) => {
-    const a = ev.target && ev.target.closest && ev.target.closest('article.xcf-hidden');
+    const a = ev.target && ev.target.closest && ev.target.closest('[data-xcf-hidden]');
     if (!a) return;
     ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
-    a.classList.remove('xcf-hidden');
+    a.removeAttribute('data-xcf-hidden');
     a.dataset.xcfShown = '1';
   }, true);
 
@@ -505,7 +534,8 @@
    *
    * ------------------------------------------------------------------ */
   const PW = (typeof unsafeWindow !== 'undefined' && unsafeWindow) || window;
-  const TIMELINE_RE = /\/graphql\/[\w-]+\/(HomeTimeline|HomeLatestTimeline|TweetDetail|SearchTimeline|UserTweets|UserTweetsAndReplies|UserMedia|ListLatestTweetsTimeline|CommunityTweetsTimeline|GenericTimelineById|ExplorePage|TrendHistory)\b/;
+  // Feed requests, old names (HomeTimeline, TweetDetail…) and the new site's (homeTimelineQuery…).
+  const TIMELINE_RE = /\/graphql\/[\w-]+\/\w*(timeline|tweetdetail|conversation|search|usertweets|usermedia|explorepage|trendhistory)\w*/i;
   let removedCount = 0;
   let dropped = 0;
   let prefetch = [];
@@ -672,13 +702,23 @@
    * ------------------------------------------------------------------ */
   const FONT = '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
   const CSS = `
-    article.xcf-hidden > * { display: none !important; }
-    article.xcf-hidden { cursor: pointer; }
-    article.xcf-hidden::before {
-      content: attr(data-xcf-label); display: block; padding: 7px 16px;
-      font: 13px/1.3 ${FONT}; color: #71767b;
+    [data-xcf-hidden] > * { display: none !important; }
+    [data-xcf-hidden] { cursor: pointer; }
+    /* X's new layout uses ::before for its hover highlight (invisible, behind
+       the post), so every property that could hide our bar is reset. */
+    [data-xcf-hidden]::before {
+      content: attr(data-xcf-label) !important; display: block !important; padding: 7px 16px;
+      font: 13px/1.3 ${FONT}; color: #71767b !important;
+      position: static !important; opacity: 1 !important; z-index: auto !important; inset: auto !important;
+      width: auto !important; height: auto !important; transform: none !important;
+      background: none !important; visibility: visible !important;
     }
-    html.xcf-noph [data-testid="cellInnerDiv"]:has(article.xcf-hidden) { display: none !important; }
+    /* "Remove completely": X's list ignores rows that measure 0px and keeps
+       their old space, so shrink the post to 1px instead. */
+    html.xcf-noph [data-xcf-hidden] { height: 1px !important; min-height: 0 !important; padding: 0 !important;
+      margin: 0 !important; border: 0 !important; overflow: hidden !important; }
+    html.xcf-noph [data-xcf-hidden]::before { display: none !important; }
+    html.xcf-noph [data-testid="cellInnerDiv"]:has(> div > article[data-xcf-hidden]) { display: none !important; }
     .xcf-loc { display: inline-block; flex: none; margin: 0 2px 0 6px; padding: 0 7px; border: 1px solid #2f3336;
       border-radius: 999px; color: #8b98a5; font: 12px/18px ${FONT}; white-space: nowrap; vertical-align: middle; }
 
@@ -826,7 +866,7 @@
     saveSettings();
     rebuildSelected();
     document.documentElement.classList.toggle('xcf-noph', !S.placeholder);
-    document.querySelectorAll('article.xcf-hidden').forEach(unhide);
+    document.querySelectorAll('[data-xcf-hidden]').forEach(unhide);
     gen++;
     scan();
     updatePill();
@@ -1010,8 +1050,10 @@
 
   function followHelp() {
     const n = Object.keys(followed).length;
-    return n ? `${fmtNum(n)} followed accounts recognized so far. More are picked up as they appear in your feed.`
-      : 'Followed accounts are recognized as their posts appear in your feed.';
+    const me = myHandle();
+    const tip = me ? `Open your Following list (x.com/${me}/following) and scroll through it once to teach the filter who you follow.`
+      : 'Open your Following list and scroll through it once to teach the filter who you follow.';
+    return n ? `${fmtNum(n)} followed accounts recognized. ${tip}` : tip;
   }
 
   function renderFooter(box) {

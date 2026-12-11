@@ -62,7 +62,7 @@ If the install page doesn't open, open `twitter-cleanser.user.js` above, click *
 - **"Paused" in the button** means X has asked the script to slow down its lookups. It resumes on its own after a few minutes.
 - **Turning a country off** brings its posts back after you reload the page.
 - **Your own posts** and the account whose profile you're currently viewing are never hidden.
-- **Accounts you follow** are recognized from the information X loads with each post, so they're picked up as they appear in your feed.
+- **Accounts you follow:** open your own Following list (x.com/your-name/following) and scroll through it once. The script learns who you follow from that page, and notices if you unfollow someone there.
 - **Country labels need a lookup for every account**, not just the ones you hide. If you see "paused" often, you can turn the labels off under **More options**.
 - **Accuracy depends on X.** The location is what X reports. It can be wrong for people using a VPN or travelling.
 
@@ -72,7 +72,7 @@ If the install page doesn't open, open `twitter-cleanser.user.js` above, click *
 Check that Tampermonkey is turned on and that the script is enabled on its dashboard. On Chrome, Edge or Brave, check step 2 (Allow User Scripts). Then reload x.com.
 
 **Nothing gets hidden.**
-Make sure the switch at the top of the panel is on and that you're logged in to X. If the button shows ⚠, open the panel and follow the message. Usually you just need to open any profile and click its join date once.
+Make sure the switch at the top of the panel is on and that you're logged in to X. Also check the Tampermonkey dashboard for an older copy of the script (for example "X Country Filter") and delete it. Two copies running at once get in each other's way. If the button shows ⚠, open the panel and follow the message. Usually you just need to open any profile and click its join date once.
 
 **Something looks broken after an X update.**
 X changes its website often. Check this page for a newer version of the script, or [open an issue](https://github.com/luutranh/Twitter-Cleanser/issues) describing what you see.
