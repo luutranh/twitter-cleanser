@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/luutranh/Twitter-Cleanser/issues
 // @updateURL    https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
 // @downloadURL  https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
-// @version      1.2.1
+// @version      1.4.0
 // @description  Stops showing posts on X from accounts whose "Account based in" country is on your list.
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -35,6 +35,7 @@
     whitelist: [],        // handles that are never hidden
     langs: [],            // post languages to hide too, e.g. ["ja"]
     placeholder: false,   // true = leave a thin "hidden" bar, false = remove completely
+    showLoc: true,        // show each account's "Account based in" next to its @handle
     lookupDelayMs: 1500,  // pause between country lookups
   };
   let S = Object.assign({}, DEFAULTS, GM_getValue(NS + 'settings', {}));
@@ -406,22 +407,47 @@
   }
   function unhide(article) { article.classList.remove('xcf-hidden'); }
 
+  // Lookups are needed for filtering, and for the country labels.
+  const wantLookups = () => S.showLoc || (S.enabled && S.countries.length > 0);
+
   function process(article, h) {
+    const e = cacheGet(h);
+    if (!e && wantLookups()) enqueueLookup(h);
     if (!S.enabled || isExempt(h)) return unhide(article);
 
     const t = article.querySelector('[data-testid="tweetText"]');
     const lk = matchLang(t && t.getAttribute('lang'));
     if (lk) return hide(article, `Hidden @${h} · language: ${lk.slice(5)}`, lk);
 
-    const e = cacheGet(h);
-    if (!e) { if (S.countries.length) enqueueLookup(h); return; }
+    if (!e) return;
     const key = matchCountry(e.c);
     if (!key) return unhide(article);
     hide(article, `Hidden @${h} · ${e.c}`, key);
   }
 
+  // Small label to the right of the @handle, e.g. "@someone  Japan · 2h".
+  // X redraws posts often, so this is re-checked on every scan.
+  function label(article, h) {
+    const box = article.querySelector('[data-testid="User-Name"]');
+    if (!box) return;
+    let tag = box.querySelector('.xcf-loc');
+    const e = S.showLoc ? cacheGet(h) : null;
+    const text = e && e.c ? e.c : '';
+    if (!text) { if (tag) tag.remove(); return; }
+    if (tag && tag.dataset.h === h && tag.textContent === text) return;
+    if (tag) tag.remove();
+    const handleLink = [...box.querySelectorAll('a[href]')].find((a) =>
+      (a.getAttribute('href') || '').toLowerCase() === '/' + h && a.textContent.trim().startsWith('@'));
+    tag = document.createElement('span');
+    tag.className = 'xcf-loc';
+    tag.dataset.h = h;
+    tag.title = `Account based in ${text}`;
+    tag.textContent = text;
+    if (handleLink) handleLink.after(tag); else box.append(tag);
+  }
+
   function articlesFor(h) { return document.querySelectorAll(`article[data-xcf-h="${h}"]`); }
-  function onResolved(h) { articlesFor(h).forEach((a) => process(a, h)); }
+  function onResolved(h) { articlesFor(h).forEach((a) => { process(a, h); label(a, h); }); }
 
   function scan() {
     const path = location.pathname;
@@ -429,6 +455,7 @@
       const h = authorOf(a);
       if (!h) continue;
       const key = h + '|' + gen + '|' + path;
+      label(a, h);
       if (done.get(a) === key) continue;
       done.set(a, key);
       if (a.dataset.xcfH !== h) { delete a.dataset.xcfShown; a.dataset.xcfH = h; }
@@ -493,11 +520,12 @@
       const prev = cacheGet(a.h);
       if (!prev || prev.c !== a.c) cacheSet(a.h, a.c);
     }
+    const e = cacheGet(a.h);
+    if (!e && wantLookups()) prefetch.push(a.h);
     if (!S.enabled || isExempt(a.h)) return false;
     lastDropKey = matchLang(post.legacy?.lang);
     if (lastDropKey) return true;
-    const e = cacheGet(a.h);
-    if (!e) { if (S.countries.length) prefetch.push(a.h); return false; }
+    if (!e) return false;
     lastDropKey = matchCountry(e.c);
     return !!lastDropKey;
   }
@@ -632,6 +660,8 @@
       font: 13px/1.3 ${FONT}; color: #71767b;
     }
     html.xcf-noph [data-testid="cellInnerDiv"]:has(article.xcf-hidden) { display: none !important; }
+    .xcf-loc { display: inline-block; flex: none; margin: 0 2px 0 6px; padding: 0 7px; border: 1px solid #2f3336;
+      border-radius: 999px; color: #8b98a5; font: 12px/18px ${FONT}; white-space: nowrap; vertical-align: middle; }
 
     .xcf-pill { position: fixed; left: 12px; bottom: 12px; z-index: 2147483646; cursor: pointer;
       background: rgba(22,24,28,.94); color: #e7e9ea; border: 1px solid #333639; border-radius: 999px;
@@ -659,10 +689,24 @@
     .xcf-x.small { font-size: 17px; width: 26px; height: 26px; color: #8b98a5; }
     .xcf-sec { color: #71767b; font-size: 13px; margin: 14px 0 6px; }
     .xcf-empty { color: #71767b; font-size: 13px; padding: 10px 12px; border: 1px dashed #333639; border-radius: 12px; }
-    .xcf-active { border: 1px solid #2f3336; border-radius: 12px; overflow: hidden; }
+    .xcf-active { border: 1px solid #2f3336; border-radius: 12px; max-height: 230px; overflow: auto;
+      scrollbar-width: thin; scrollbar-color: #333639 transparent; }
     .xcf-active:has(.xcf-empty) { border: 0; }
-    .xcf-item { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 12px; border-top: 1px solid #2f3336; }
-    .xcf-item:first-child { border-top: 0; }
+    .xcf-agroup { border-top: 1px solid #2f3336; }
+    .xcf-agroup:first-child { border-top: 0; }
+    .xcf-agroup > summary { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 10px;
+      cursor: pointer; list-style: none; }
+    .xcf-agroup > summary::-webkit-details-marker { display: none; }
+    .xcf-agroup > summary::before { content: "›"; color: #71767b; width: 10px; flex: none; transition: .15s; }
+    .xcf-agroup[open] > summary::before { transform: rotate(90deg); }
+    .xcf-agroup > summary:hover { background: #080808; }
+    .xcf-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px 28px; }
+    .xcf-tag { display: inline-flex; align-items: center; gap: 5px; background: #16181c; border: 1px solid #2f3336;
+      border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; }
+    .xcf-tag-n { color: #1d9bf0; font-size: 11px; }
+    .xcf-tag-x { background: none; border: 0; color: #71767b; cursor: pointer; font-size: 14px; line-height: 1;
+      width: 18px; height: 18px; border-radius: 50%; padding: 0; }
+    .xcf-tag-x:hover { background: #2f3336; color: #e7e9ea; }
     .xcf-item-main { flex: 1; min-width: 0; }
     .xcf-item-title { font-weight: 700; font-size: 14px; }
     .xcf-item-sub { color: #71767b; font-size: 12px; }
@@ -782,30 +826,68 @@
   }
 
   // ---- "Hiding" list ----
-  function itemRow(title, sub, n, onRemove) {
-    return el('div', { class: 'xcf-item' },
-      el('div', { class: 'xcf-item-main' },
-        el('div', { class: 'xcf-item-title' }, title),
-        el('div', { class: 'xcf-item-sub' }, sub)),
-      el('div', { class: 'xcf-count', title: 'Posts hidden so far' }, `${fmtNum(n)} hidden`),
-      el('button', { class: 'xcf-x small', title: 'Stop hiding', onclick: onRemove }, '×'));
+  // One row per region (or "Languages"/"Other"); expand it to see each place.
+  const openActive = new Set();
+  function listNames(names, max = 3) {
+    if (names.length <= max) return names.join(', ');
+    return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
   }
   function renderActive(box) {
-    const rows = [];
-    const regionsFirst = [...S.countries].map(canon)
-      .sort((a, b) => (REGION_OF.get(a) === '' ? 0 : 1) - (REGION_OF.get(b) === '' ? 0 : 1) || a.localeCompare(b));
-    for (const name of regionsFirst) {
+    const groups = new Map(); // group title -> { items: [{ name, label, key, remove }], all }
+    const add = (g, item) => { if (!groups.has(g)) groups.set(g, []); groups.get(g).push(item); };
+
+    for (const c of S.countries) {
+      const name = canon(c);
       const region = REGION_OF.get(name);
-      const sub = region === '' ? `Accounts that show only “${name}”`
-        : region ? `Country · ${region}` : 'Label seen in your feed';
-      rows.push(itemRow(name, sub, counts[name], () => setOn([name], false)));
+      const g = region === '' ? name : region || 'Other labels';
+      add(g, { name, label: region === '' ? `Shown only as “${name}”` : name, key: name, remove: () => setOn([name], false) });
     }
     for (const l of S.langs) {
-      rows.push(itemRow(`${langName(l)} posts`, `Language (${l})`, counts['lang:' + l],
-        () => { S.langs = S.langs.filter((x) => x !== l); applySettings(); }));
+      add('Languages', { name: l, label: `${langName(l)} (${l})`, key: 'lang:' + l,
+        remove: () => { S.langs = S.langs.filter((x) => x !== l); applySettings(); } });
     }
-    box.replaceChildren(...(rows.length ? rows
-      : [el('div', { class: 'xcf-empty' }, 'Nothing hidden yet. Choose countries or regions below.')]));
+    if (!groups.size) {
+      box.replaceChildren(el('div', { class: 'xcf-empty' }, 'Nothing hidden yet. Choose countries or regions below.'));
+      return;
+    }
+
+    const order = [...Object.keys(REGIONS), 'Other labels', 'Languages'];
+    const rows = [...groups.keys()].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map((g) => {
+      const items = groups.get(g).sort((a, b) => (a.label.startsWith('Shown only') ? -1 : 0) - (b.label.startsWith('Shown only') ? -1 : 0) || a.label.localeCompare(b.label));
+      const total = items.reduce((n, it) => n + (counts[it.key] || 0), 0);
+      const isRegion = g in REGIONS;
+      const whole = isRegion && items.length === countryNames(g).length + 1;
+      const places = items.filter((it) => !it.label.startsWith('Shown only'));
+      let summary;
+      if (whole) summary = `Whole region · ${countryNames(g).length} countries`;
+      else if (g === 'Languages') summary = listNames(items.map((it) => it.label));
+      else summary = listNames([
+        ...(isRegion && items.some((it) => it.name === g) ? [`“${g}” accounts`] : []),
+        ...places.map((it) => it.name)]);
+
+      const removeAll = el('button', { class: 'xcf-x small', title: `Stop hiding everything in ${g}`,
+        onclick: (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          if (g === 'Languages') { S.langs = []; applySettings(); } else setOn(items.map((it) => it.name), false);
+        } }, '×');
+
+      const chips = items.map((it) => el('span', { class: 'xcf-tag', title: `${fmtNum(counts[it.key])} posts hidden` },
+        it.label,
+        counts[it.key] ? el('span', { class: 'xcf-tag-n' }, fmtNum(counts[it.key])) : null,
+        el('button', { class: 'xcf-tag-x', title: 'Stop hiding', onclick: it.remove }, '×')));
+
+      const det = el('details', { class: 'xcf-agroup', open: openActive.has(g) },
+        el('summary', {},
+          el('div', { class: 'xcf-item-main' },
+            el('div', { class: 'xcf-item-title' }, g),
+            el('div', { class: 'xcf-item-sub' }, summary)),
+          el('div', { class: 'xcf-count', title: 'Posts hidden so far' }, `${fmtNum(total)} hidden`),
+          removeAll),
+        el('div', { class: 'xcf-tags' }, chips));
+      det.addEventListener('toggle', () => { if (det.open) openActive.add(g); else openActive.delete(g); });
+      return det;
+    });
+    box.replaceChildren(...rows);
   }
 
   // ---- picker ----
@@ -878,6 +960,8 @@
     langsIn.addEventListener('change', () => { S.langs = linesToList(langsIn.value).map(norm); applySettings(); });
     const phCb = el('input', { type: 'checkbox', checked: S.placeholder,
       onchange: () => { S.placeholder = phCb.checked; applySettings(); } });
+    const locCb = el('input', { type: 'checkbox', checked: S.showLoc,
+      onchange: () => { S.showLoc = locCb.checked; applySettings(); } });
     const whiteTa = el('textarea', { rows: 2, value: S.whitelist.map((h) => '@' + h).join('\n'), placeholder: '@someone' });
     whiteTa.addEventListener('change', () => { S.whitelist = linesToList(whiteTa.value, true); applySettings(); });
     const node = el('details', { class: 'xcf-more' },
@@ -885,6 +969,7 @@
       el('label', { class: 'xcf-l' }, 'Also hide posts written in these languages'),
       el('div', { class: 'xcf-help' }, 'Language codes, separated by commas. Works instantly, no lookups needed.'),
       langsIn,
+      el('label', { class: 'xcf-row' }, locCb, 'Show each account’s country next to its @handle'),
       el('label', { class: 'xcf-row' }, phCb, 'Show a thin “hidden post” bar instead of removing posts'),
       el('label', { class: 'xcf-l' }, 'Never hide these accounts'),
       whiteTa,
