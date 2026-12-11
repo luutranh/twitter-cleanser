@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/luutranh/Twitter-Cleanser/issues
 // @updateURL    https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
 // @downloadURL  https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
-// @version      1.6.0
+// @version      1.7.0
 // @description  Stops showing posts on X from accounts whose "Account based in" country is on your list.
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -37,9 +37,11 @@
     placeholder: false,   // true = leave a thin "hidden" bar, false = remove completely
     showLoc: true,        // show each account's "Account based in" next to its @handle
     showFollowed: true,   // never hide accounts you follow
-    lookupDelayMs: 1500,  // pause between country lookups
+    lookupDelayMs: 300,   // pause between country lookups (X itself caps them, see runLookups)
+    hideUnchecked: false, // hide posts until their author's country is known
   };
   let S = Object.assign({}, DEFAULTS, GM_getValue(NS + 'settings', {}));
+  if (S.lookupDelayMs > 300) S.lookupDelayMs = 300; // older versions stored 1500
   for (const k of Object.keys(S)) if (!(k in DEFAULTS)) delete S[k]; // drop old block-mode settings
   const saveSettings = () => GM_setValue(NS + 'settings', S);
 
@@ -276,7 +278,9 @@
     const j = await r.json();
     const res = j?.data?.user_result_by_screen_name?.result;
     noteFollow(h, followingOf(res));
-    return { c: res?.about_profile?.account_based_in || '' };
+    const remaining = r.headers.get('x-rate-limit-remaining');
+    const reset = Number(r.headers.get('x-rate-limit-reset'));
+    return { c: res?.about_profile?.account_based_in || '', remaining: remaining === null ? null : Number(remaining), reset };
   }
 
   // Query ids change when X ships a new build. Look for the new one in X's JS bundles.
@@ -333,11 +337,15 @@
       while (lookQ.length) {
         if (Date.now() < pausedUntil) { updatePill(); await sleep(Math.min(pausedUntil - Date.now(), 5000)); continue; }
         const h = lookQ.pop();
+        // X allows ~50 lookups per 15 minutes, so don't spend one on an
+        // account whose posts you've already scrolled past.
+        if (!articlesFor(h).length) { inLookQ.delete(h); continue; }
         try {
-          const { c } = await fetchAbout(h);
+          const { c, remaining, reset } = await fetchAbout(h);
           cacheSet(h, c);
           inLookQ.delete(h);
           onResolved(h);
+          if (remaining === 0 && reset) pausedUntil = Math.max(reset * 1000, Date.now() + 15e3);
         } catch (e) {
           if (e.code === 'RATE_LIMIT') {
             lookQ.push(h);
@@ -425,14 +433,22 @@
 
   // Hidden state is an attribute, not a class: X's app rewrites class names
   // when it redraws, but leaves unknown attributes alone.
+  // key = what to count it under; null = "still checking" (not counted).
   function hide(article, label, key) {
-    if (article.dataset.xcfShown || article.hasAttribute('data-xcf-hidden')) return;
+    if (article.dataset.xcfShown) return;
+    const wasPending = article.hasAttribute('data-xcf-pending');
+    if (article.hasAttribute('data-xcf-hidden') && !wasPending) return;
     article.setAttribute('data-xcf-hidden', '');
     article.dataset.xcfLabel = label + '  ·  click to show';
-    hiddenThisSession.add(article.dataset.xcfH);
-    bump(key);
+    if (key) {
+      article.removeAttribute('data-xcf-pending');
+      hiddenThisSession.add(article.dataset.xcfH);
+      bump(key);
+    } else {
+      article.setAttribute('data-xcf-pending', '');
+    }
   }
-  function unhide(article) { article.removeAttribute('data-xcf-hidden'); }
+  function unhide(article) { article.removeAttribute('data-xcf-hidden'); article.removeAttribute('data-xcf-pending'); }
 
   // Lookups are needed for filtering, and for the country labels.
   const wantLookups = () => S.showLoc || (S.enabled && S.countries.length > 0);
@@ -447,7 +463,10 @@
     const lk = matchLang(t && t.getAttribute('lang'));
     if (lk) return hide(article, `Hidden @${h} · language: ${lk.slice(5)}`, lk);
 
-    if (!e) return;
+    if (!e) {
+      if (S.hideUnchecked && S.countries.length) hide(article, `Checking @${h}…`, null);
+      return;
+    }
     const key = matchCountry(e.c);
     if (!key) return unhide(article);
     hide(article, `Hidden @${h} · ${e.c}`, key);
@@ -570,7 +589,7 @@
       if (!prev || prev.c !== a.c) cacheSet(a.h, a.c);
     }
     const e = cacheGet(a.h);
-    if (!e && wantLookups()) prefetch.push(a.h);
+
     if (!S.enabled || isExempt(a.h)) return false;
     lastDropKey = matchLang(post.legacy?.lang);
     if (lastDropKey) return true;
@@ -620,7 +639,7 @@
         if (Array.isArray(i.moduleItems)) i.moduleItems = i.moduleItems.filter(keepItem);
       }
     }
-    for (const h of new Set(prefetch)) enqueueLookup(h, true);
+
     removedCount += dropped;
     if (dropped) updatePill();
     return dropped;
@@ -847,7 +866,7 @@
     else if (!n) t = 'Twitter Cleanser: choose countries';
     else t = `Hiding ${n} ${n === 1 ? 'location' : 'locations'} · ${fmtNum(sessionCount)} posts this visit`;
     if (S.enabled && lookQ.length) t += ` · checking ${lookQ.length}`;
-    if (S.enabled && Date.now() < pausedUntil) t += ` · paused ${fmtWait(pausedUntil - Date.now())}`;
+    if (S.enabled && Date.now() < pausedUntil) t += ` · X limit, resumes in ${fmtWait(pausedUntil - Date.now())}`;
     if (warning) t += ' · ⚠';
     pill.textContent = '🌐 ' + t;
     pill.classList.toggle('off', !S.enabled);
@@ -1021,6 +1040,8 @@
       onchange: () => { S.placeholder = phCb.checked; applySettings(); } });
     const folCb = el('input', { type: 'checkbox', checked: S.showFollowed,
       onchange: () => { S.showFollowed = folCb.checked; applySettings(); } });
+    const pendCb = el('input', { type: 'checkbox', checked: S.hideUnchecked,
+      onchange: () => { S.hideUnchecked = pendCb.checked; applySettings(); } });
     const locCb = el('input', { type: 'checkbox', checked: S.showLoc,
       onchange: () => { S.showLoc = locCb.checked; applySettings(); } });
     const whiteTa = el('textarea', { rows: 2, value: S.whitelist.map((h) => '@' + h).join('\n'), placeholder: 'These accounts too, one per line: @someone' });
@@ -1030,6 +1051,8 @@
       el('label', { class: 'xcf-l' }, 'Also hide posts written in these languages'),
       el('div', { class: 'xcf-help' }, 'Language codes, separated by commas. Works instantly, no lookups needed.'),
       langsIn,
+      el('label', { class: 'xcf-row' }, pendCb, 'Hide posts until their country has been checked'),
+      el('div', { class: 'xcf-help', style: 'margin-left:21px' }, 'X allows about 50 country checks every 15 minutes. With this on, posts from accounts that haven’t been checked yet stay hidden, and come back if their country is allowed.'),
       el('label', { class: 'xcf-row' }, locCb, 'Show each account’s country next to its @handle'),
       el('label', { class: 'xcf-row' }, phCb, 'Show a thin “hidden post” bar instead of removing posts'),
       el('label', { class: 'xcf-l' }, 'Always show'),
@@ -1059,7 +1082,7 @@
   function renderFooter(box) {
     const parts = [`${fmtNum(savedAccountCount())} accounts checked`];
     if (lookQ.length) parts.push(`${lookQ.length} waiting`);
-    if (Date.now() < pausedUntil) parts.push(`X asked us to slow down, resuming in ${fmtWait(pausedUntil - Date.now())}`);
+    if (Date.now() < pausedUntil) parts.push(`X’s limit of about 50 checks per 15 minutes is used up, resuming in ${fmtWait(pausedUntil - Date.now())}`);
     parts.push(`${fmtNum(removedCount)} removed before they appeared`);
     box.replaceChildren(
       el('div', {}, parts.join(' · ')),

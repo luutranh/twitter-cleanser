@@ -58,8 +58,9 @@ If the install page doesn't open, open `twitter-cleanser.user.js` above, click *
 ## Good to know
 
 - **Countries vs regions.** Hiding "Japan" does not hide accounts that only show "East Asia". To catch both, tick **Shown only as "East Asia"** too, or use **Hide all** on the region.
-- **The first post from a new account may flash briefly.** The script has to look up each account once. After that, the result is saved for 30 days and that account's posts are removed before they appear.
-- **"Paused" in the button** means X has asked the script to slow down its lookups. It resumes on its own after a few minutes.
+- **Posts from new accounts show until they're checked**, unless you turn on the option above. After the first check, that account's posts are hidden straight away for 30 days.
+- **X allows about 50 country checks every 15 minutes.** When they're used up, the button shows **"X limit, resumes in …"** and checking continues on its own. Checks go to the posts you're looking at first, and every result is remembered for 30 days, so it speeds up the more you use it.
+- **Want a clean feed right away?** Turn on **More options → Hide posts until their country has been checked**. Posts from unchecked accounts stay hidden and come back only if their country is allowed.
 - **Turning a country off** brings its posts back after you reload the page.
 - **Your own posts** and the account whose profile you're currently viewing are never hidden.
 - **Accounts you follow:** open your own Following list (x.com/your-name/following) and scroll through it once. The script learns who you follow from that page, and notices if you unfollow someone there.
