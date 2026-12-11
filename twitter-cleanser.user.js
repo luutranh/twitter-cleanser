@@ -5,7 +5,7 @@
 // @supportURL   https://github.com/luutranh/Twitter-Cleanser/issues
 // @updateURL    https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
 // @downloadURL  https://raw.githubusercontent.com/luutranh/Twitter-Cleanser/main/twitter-cleanser.user.js
-// @version      1.4.0
+// @version      1.5.0
 // @description  Stops showing posts on X from accounts whose "Account based in" country is on your list.
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -36,6 +36,7 @@
     langs: [],            // post languages to hide too, e.g. ["ja"]
     placeholder: false,   // true = leave a thin "hidden" bar, false = remove completely
     showLoc: true,        // show each account's "Account based in" next to its @handle
+    showFollowed: true,   // never hide accounts you follow
     lookupDelayMs: 1500,  // pause between country lookups
   };
   let S = Object.assign({}, DEFAULTS, GM_getValue(NS + 'settings', {}));
@@ -122,6 +123,16 @@
   // How many posts each rule has hidden: { "Japan": 128, "lang:ja": 40 }
   let counts = GM_getValue(NS + 'counts', {});
   let countsDirty = false;
+  // Accounts you follow, learned from the follow status X sends with every
+  // post: { handle: 1 }. Kept until X says you no longer follow them.
+  let followed = GM_getValue(NS + 'follow', {});
+  let followDirty = false;
+  function noteFollow(h, isFollowing) {
+    if (typeof isFollowing !== 'boolean' || !!followed[h] === isFollowing) return;
+    if (isFollowing) followed[h] = 1; else delete followed[h];
+    followDirty = true;
+    scheduleFlush();
+  }
 
   function shardOf(h) {
     let x = 0;
@@ -142,6 +153,7 @@
     dirtyShards.clear();
     if (seenDirty) { GM_setValue(NS + 'seen', seen); seenDirty = false; }
     if (countsDirty) { GM_setValue(NS + 'counts', counts); countsDirty = false; }
+    if (followDirty) { GM_setValue(NS + 'follow', followed); followDirty = false; }
   }
   window.addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
@@ -263,6 +275,7 @@
     if (!r.ok) throw new ApiError('HTTP_' + r.status);
     const j = await r.json();
     const res = j?.data?.user_result_by_screen_name?.result;
+    noteFollow(h, followingOf(res));
     return { c: res?.about_profile?.account_based_in || '' };
   }
 
@@ -380,6 +393,7 @@
 
   function isExempt(h) {
     if (S.whitelist.includes(h)) return true;
+    if (S.showFollowed && followed[h]) return true;
     if (h === myHandle()) return true;
     // Don't hide someone's posts while you're on their own profile/post page.
     return norm(location.pathname.split('/')[1]) === h;
@@ -497,11 +511,16 @@
   let prefetch = [];
   let lastDropKey = '';
 
+  // X has moved this field around; check the places it has used.
+  const followingOf = (u) => u?.relationship_perspectives?.following ?? u?.legacy?.following;
+
   function authorInfo(t) {
     const u = t?.core?.user_results?.result;
     const name = u?.core?.screen_name || u?.legacy?.screen_name;
     if (!name) return null;
-    return { h: name.toLowerCase(), c: u.about_profile?.account_based_in || '' };
+    const h = name.toLowerCase();
+    noteFollow(h, followingOf(u));
+    return { h, c: u.about_profile?.account_based_in || '' };
   }
   // The post as you'd see it in the feed: for reposts, the original post.
   function postOf(itemContent) {
@@ -960,9 +979,11 @@
     langsIn.addEventListener('change', () => { S.langs = linesToList(langsIn.value).map(norm); applySettings(); });
     const phCb = el('input', { type: 'checkbox', checked: S.placeholder,
       onchange: () => { S.placeholder = phCb.checked; applySettings(); } });
+    const folCb = el('input', { type: 'checkbox', checked: S.showFollowed,
+      onchange: () => { S.showFollowed = folCb.checked; applySettings(); } });
     const locCb = el('input', { type: 'checkbox', checked: S.showLoc,
       onchange: () => { S.showLoc = locCb.checked; applySettings(); } });
-    const whiteTa = el('textarea', { rows: 2, value: S.whitelist.map((h) => '@' + h).join('\n'), placeholder: '@someone' });
+    const whiteTa = el('textarea', { rows: 2, value: S.whitelist.map((h) => '@' + h).join('\n'), placeholder: 'These accounts too, one per line: @someone' });
     whiteTa.addEventListener('change', () => { S.whitelist = linesToList(whiteTa.value, true); applySettings(); });
     const node = el('details', { class: 'xcf-more' },
       el('summary', {}, 'More options'),
@@ -971,7 +992,9 @@
       langsIn,
       el('label', { class: 'xcf-row' }, locCb, 'Show each account’s country next to its @handle'),
       el('label', { class: 'xcf-row' }, phCb, 'Show a thin “hidden post” bar instead of removing posts'),
-      el('label', { class: 'xcf-l' }, 'Never hide these accounts'),
+      el('label', { class: 'xcf-l' }, 'Always show'),
+      el('label', { class: 'xcf-row', style: 'margin-top:0' }, folCb, 'Accounts you follow'),
+      el('div', { class: 'xcf-help', style: 'margin-left:21px' }, followHelp()),
       whiteTa,
       el('div', { class: 'xcf-btns' },
         el('button', { class: 'xcf-btn', onclick: () => {
@@ -983,6 +1006,12 @@
         } }, 'Forget checked accounts')));
     const sync = () => { if (document.activeElement !== langsIn) langsIn.value = S.langs.join(', '); };
     return { node, sync };
+  }
+
+  function followHelp() {
+    const n = Object.keys(followed).length;
+    return n ? `${fmtNum(n)} followed accounts recognized so far. More are picked up as they appear in your feed.`
+      : 'Followed accounts are recognized as their posts appear in your feed.';
   }
 
   function renderFooter(box) {

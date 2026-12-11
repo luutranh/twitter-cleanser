@@ -11,9 +11,11 @@ X shows an **"Account based in"** location on every profile (click an account's 
 - **Pick countries or whole regions.** X shows either a country (like "Japan") or, if the account owner chose it, a wider region (like "East Asia"). You can hide either, or use **Hide all** to hide a whole region at once.
 - **Posts vanish before they appear.** Where possible, posts are removed before X shows them, so they don't take up space in your feed.
 - **Also hide by language** (optional). For example, hide every post written in Japanese.
-- **See what's being hidden.** The panel lists every country and region you're hiding, with a count of the posts hidden for each.
+- **See what's being hidden.** The panel groups everything you're hiding by region, with a count of the posts hidden for each. Expand a region to remove single countries.
+- **Country labels.** Each post shows the author's "Account based in" location right after their @handle. You can turn this off.
+- **Accounts you follow always show**, even if they're based somewhere you've hidden. You can turn this off too.
 - **On/off switch** to turn the filter off without losing your settings.
-- **Never-hide list** for accounts you always want to see.
+- **Always-show list** for any other accounts you want to keep seeing.
 - **Private.** Everything stays in your browser. The script only talks to X itself.
 
 ## Installation
@@ -60,6 +62,8 @@ If the install page doesn't open, open `twitter-cleanser.user.js` above, click *
 - **"Paused" in the button** means X has asked the script to slow down its lookups. It resumes on its own after a few minutes.
 - **Turning a country off** brings its posts back after you reload the page.
 - **Your own posts** and the account whose profile you're currently viewing are never hidden.
+- **Accounts you follow** are recognized from the information X loads with each post, so they're picked up as they appear in your feed.
+- **Country labels need a lookup for every account**, not just the ones you hide. If you see "paused" often, you can turn the labels off under **More options**.
 - **Accuracy depends on X.** The location is what X reports. It can be wrong for people using a VPN or travelling.
 
 ## Troubleshooting
