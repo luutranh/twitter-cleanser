@@ -1,0 +1,87 @@
+# Twitter Cleanser
+
+Hide posts on X (Twitter) from accounts based in the countries or regions you choose.
+
+X shows an **"Account based in"** location on every profile (click an account's join date to see it). Twitter Cleanser reads that location and keeps posts from the places you pick out of your feed, replies, search and lists, so you stop seeing posts in languages you can't read or from places you're not interested in.
+
+<img src="screenshot.png" alt="The Twitter Cleanser panel" width="380">
+
+## Features
+
+- **Pick countries or whole regions.** X shows either a country (like "Japan") or, if the account owner chose it, a wider region (like "East Asia"). You can hide either, or use **Hide all** to hide a whole region at once.
+- **Posts vanish before they appear.** Where possible, posts are removed before X shows them, so they don't take up space in your feed.
+- **Also hide by language** (optional). For example, hide every post written in Japanese.
+- **See what's being hidden.** The panel lists every country and region you're hiding, with a count of the posts hidden for each.
+- **On/off switch** to turn the filter off without losing your settings.
+- **Never-hide list** for accounts you always want to see.
+- **Private.** Everything stays in your browser. The script only talks to X itself.
+
+## Installation
+
+Installing takes about two minutes. It works in Chrome, Edge, Brave, Opera and Firefox on a computer. It does not work in the X mobile app.
+
+### 1. Install Tampermonkey
+
+Tampermonkey is a free browser extension that runs small scripts like this one.
+
+- **Chrome, Brave, Opera:** [Tampermonkey on the Chrome Web Store](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo)
+- **Edge:** [Tampermonkey on Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/tampermonkey/iikmkjmpaadaobahmlepeloendndfphd)
+- **Firefox:** [Tampermonkey on Firefox Add-ons](https://addons.mozilla.org/firefox/addon/tampermonkey/)
+
+### 2. Allow user scripts (Chrome, Edge and Brave only)
+
+Recent versions of Chrome-based browsers block scripts like this unless you allow them:
+
+1. Right-click the Tampermonkey icon in your toolbar and choose **Manage extension**. If you don't see the icon, open the puzzle-piece menu first.
+2. Turn on **Allow User Scripts**. In older browser versions the switch is called **Developer mode**, at the top right of the extensions page.
+
+Firefox users can skip this step.
+
+### 3. Install Twitter Cleanser
+
+1. Click **[Install Twitter Cleanser](twitter-cleanser.user.js?raw=true)**.
+2. Tampermonkey opens a page showing the script. Click **Install**.
+
+If the install page doesn't open, open `twitter-cleanser.user.js` above, click **Raw**, and Tampermonkey will offer to install it.
+
+### 4. Choose what to hide
+
+1. Go to [x.com](https://x.com) and log in.
+2. Click the **🌐** button in the bottom-left corner.
+3. Tick the countries or regions you want to hide, or search for them by name.
+4. That's it. Changes apply straight away.
+
+**Tip:** after scrolling your feed for a minute, open the panel again. The **Most common in your feed** section shows which countries appear most, so you can see what's filling up your feed.
+
+## Good to know
+
+- **Countries vs regions.** Hiding "Japan" does not hide accounts that only show "East Asia". To catch both, tick **Shown only as "East Asia"** too, or use **Hide all** on the region.
+- **The first post from a new account may flash briefly.** The script has to look up each account once. After that, the result is saved for 30 days and that account's posts are removed before they appear.
+- **"Paused" in the button** means X has asked the script to slow down its lookups. It resumes on its own after a few minutes.
+- **Turning a country off** brings its posts back after you reload the page.
+- **Your own posts** and the account whose profile you're currently viewing are never hidden.
+- **Accuracy depends on X.** The location is what X reports. It can be wrong for people using a VPN or travelling.
+
+## Troubleshooting
+
+**I don't see the 🌐 button.**
+Check that Tampermonkey is turned on and that the script is enabled on its dashboard. On Chrome, Edge or Brave, check step 2 (Allow User Scripts). Then reload x.com.
+
+**Nothing gets hidden.**
+Make sure the switch at the top of the panel is on and that you're logged in to X. If the button shows ⚠, open the panel and follow the message. Usually you just need to open any profile and click its join date once.
+
+**Something looks broken after an X update.**
+X changes its website often. Check this page for a newer version of the script, or open an issue describing what you see.
+
+## Updating and uninstalling
+
+- **Update:** click the install link again and choose **Update**. Your settings are kept.
+- **Uninstall:** open the Tampermonkey dashboard and click the trash icon next to Twitter Cleanser.
+
+## Disclaimer
+
+Twitter Cleanser is an independent project, not affiliated with or endorsed by X Corp. It uses the same internal requests the X website uses to show "About this account", which X can change at any time. Use it at your own risk.
+
+## License
+
+[MIT](LICENSE)
